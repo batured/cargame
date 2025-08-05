@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>3D Car Racing Game - Levels & Control</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #a0d7e6;
+            font-family: sans-serif;
+            overscroll-behavior: none;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+        }
+        #loading-screen {
+            position: absolute; width: 100%; height: 100%; background-color: #000;
+            color: white; display: flex; justify-content: center; align-items: center;
+            font-size: 2em; z-index: 100; opacity: 1; transition: opacity 0.5s ease-out;
+        }
+        #loading-screen.hidden { opacity: 0; pointer-events: none; }
+        
+        /* --- UI Containers --- */
+        #ui-container {
+            position: absolute; top: 10px; left: 10px; color: white;
+            text-shadow: 1px 1px 3px black; z-index: 50; font-size: 1.5em;
+        }
+        #score { margin-bottom: 5px; }
+        #level-display { font-weight: bold; }
+
+        /* --- Level Up Notification --- */
+        #level-up-notification {
+            position: absolute; top: 25%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ffd700; /* Gold color */
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 3.5em; font-weight: bold;
+            text-shadow: 2px 2px 5px black, 0 0 10px #ff8c00;
+            z-index: 102;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out, top 0.5s ease-in-out;
+            pointer-events: none;
+        }
+        #level-up-notification.visible {
+            top: 20%;
+            opacity: 1;
+        }
+
+        #game-over-container {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            display: none; flex-direction: column; align-items: center; z-index: 101; text-align: center;
+        }
+        #game-over-text {
+            color: #ff1111; font-family: 'Courier New', Courier, monospace; font-size: 4.5em; font-weight: bold;
+            text-shadow: 3px 3px 6px black, 0 0 10px red, 0 0 20px red; margin-bottom: 30px;
+            pointer-events: none; animation: glitch 1s infinite steps(2, jump-none);
+        }
+        #try-again-button {
+            padding: 12px 25px; font-family: 'Courier New', Courier, monospace; font-size: 1.8em;
+            font-weight: bold; color: #00ff00; background-color: #222; border: 3px solid #00ff00;
+            cursor: pointer; text-transform: uppercase;
+            box-shadow: 0 0 10px #00ff00, inset 0 0 5px #00ff00;
+            transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+            user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+            display: none;
+        }
+        #try-again-button:hover { background-color: #00ff00; color: #111; box-shadow: 0 0 15px #00ff00, inset 0 0 10px #ffffff; }
+        #try-again-button:active { background-color: #00cc00; color: #000; box-shadow: 0 0 5px #00ff00, inset 0 0 15px #000000; transform: scale(0.98); }
+
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 10%, 30%, 50%, 70%, 90% { transform: translateX(-8px); } 20%, 40%, 60%, 80% { transform: translateX(8px); } }
+        .screen-shake { animation: shake 0.5s linear; }
+        @keyframes glitch { 0% { text-shadow: 3px 3px 6px black, 0 0 10px red, 0 0 20px red; opacity: 1; } 10% { text-shadow: -3px -3px 6px blue, 0 0 10px blue, 0 0 20px blue; opacity: 0.8; transform: translate(-3px, 2px) skewX(-5deg); } 20% { text-shadow: 3px 3px 6px green, 0 0 10px green, 0 0 20px green; opacity: 1; transform: translate(2px, -3px) skewX(5deg); } 30% { text-shadow: 3px 3px 6px black, 0 0 10px red, 0 0 20px red; opacity: 0.9; transform: translate(0, 0) skewX(0); } 100% { text-shadow: 3px 3px 6px black, 0 0 10px red, 0 0 20px red; opacity: 1; } }
+        
+        /* --- Mobile Control Buttons --- */
+        .control-button {
+            position: absolute; width: 70px; height: 70px;
+            background-color: rgba(255, 255, 255, 0.3); border: 2px solid rgba(0, 0, 0, 0.5);
+            border-radius: 50%; z-index: 60; display: flex; justify-content: center;
+            align-items: center; font-size: 2em; color: rgba(0, 0, 0, 0.7);
+            cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+        }
+        .control-button:active { background-color: rgba(255, 255, 255, 0.6); }
+
+        /* Steering Controls - Placed mid-screen */
+        #left-control { left: 20px; bottom: 120px; }
+        #right-control { right: 20px; bottom: 120px; }
+
+        /* Acceleration/Brake Controls - Placed at bottom corners */
+        #accelerate-control { right: 20px; bottom: 20px; width: 85px; height: 85px; font-size: 2.5em; background-color: rgba(0, 255, 0, 0.3); }
+        #brake-control { left: 20px; bottom: 20px; background-color: rgba(255, 0, 0, 0.3); }
+    </style>
+</head>
+<body>
+    <div id="loading-screen">Loading...</div>
+    <div id="container"></div>
+
+    <div id="ui-container">
+        <div id="score">Score: 0</div>
+        <div id="level-display">Level: 1</div>
+    </div>
+    
+    <div id="level-up-notification">LEVEL UP!</div>
+    
+    <div id="game-over-container">
+        <div id="game-over-text">GAME OVER!</div>
+        <button id="try-again-button">Try Again</button>
+    </div>
+
+    <!-- Mobile Control Buttons -->
+    <div id="left-control" class="control-button">◀</div>
+    <div id="right-control" class="control-button">▶</div>
+    <div id="accelerate-control" class="control-button">▲</div>
+    <div id="brake-control" class="control-button">▼</div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.164.1/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+        // --- Game Objects ---
+        let scene, camera, renderer, carModel, ground;
+        let ambientLight, directionalLight;
+        let road, roadLines = [], kerbs = [];
+        let buildings = [], streetLights = [], trafficLights = [];
+        const roadWidth = 10;
+        const roadLength = 200;
+        const kerbHeight = 0.2, kerbWidth = 0.3;
+
+        // --- Level System ---
+        const levels = [
+            { scoreThreshold: 0,    maxSpeed: 0.6, enemyCount: 3, levelName: "City Outskirts", skyColor: 0xa0d7e6, fogColor: 0xa0d7e6, groundColor: 0x55aa55 },
+            { scoreThreshold: 200,  maxSpeed: 0.8, enemyCount: 5, levelName: "Downtown", skyColor: 0x87ceeb, fogColor: 0x87ceeb, groundColor: 0x6b8e23 },
+            { scoreThreshold: 500,  maxSpeed: 1.0, enemyCount: 7, levelName: "Metropolis", skyColor: 0x4682b4, fogColor: 0x4682b4, groundColor: 0x556b2f },
+            { scoreThreshold: 1000, maxSpeed: 1.2, enemyCount: 9, levelName: "Cyberpunk", skyColor: 0x1a1a2e, fogColor: 0x1a1a2e, groundColor: 0x0f3460 },
+        ];
+        let currentLevelIndex = 0;
+        let targetSkyColor, targetFogColor, targetGroundColor;
+        let numEnemyCars = levels[0].enemyCount;
+        let maxDriveSpeed = levels[0].maxSpeed;
+
+        // --- Player Controls & Physics ---
+        let playerSpeed = 0;
+        const acceleration = 0.01;
+        const deceleration = 0.005; // Natural friction
+        const brakingFactor = 0.03;
+        
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+        const carMoveSpeed = 0.15; // Steering speed
+        let carBaseY = 0;
+
+        // --- Enemy Cars ---
+        let enemyCars = [];
+        const enemyCarBaseSpeedFactor = 0.8; 
+        let enemyBox = new THREE.Box3();
+
+        // --- Game State ---
+        let score = 0;
+        let isGameOver = false;
+        let gameOverEffectPlayed = false;
+
+        // --- Points ---
+        const points = []; const numPoints = 15; const pointValue = 10;
+        let pointGeometry, pointMaterial; const pointRadius = 0.3; let pointBox = new THREE.Box3();
+
+        // --- UI & Bounding Boxes ---
+        const loadingScreen = document.getElementById('loading-screen');
+        const scoreElement = document.getElementById('score');
+        const levelDisplayElement = document.getElementById('level-display');
+        const levelUpElement = document.getElementById('level-up-notification');
+        const gameOverContainer = document.getElementById('game-over-container');
+        const gameOverText = document.getElementById('game-over-text');
+        const tryAgainButton = document.getElementById('try-again-button');
+        const gameContainer = document.getElementById('container');
+        let playerBox = new THREE.Box3();
+
+        // --- Loading Manager ---
+        const loadingManager = new THREE.LoadingManager(
+            () => { loadingScreen.classList.add('hidden'); setTimeout(() => { if(loadingScreen) loadingScreen.style.display = 'none'; }, 600); },
+            (url, itemsLoaded, itemsTotal) => { loadingScreen.textContent = `Loading ${Math.round((itemsLoaded / itemsTotal) * 100)}%...`; },
+            (url) => { console.error(`Error loading ${url}`); loadingScreen.textContent = `Error! Check console.`; }
+        );
+
+        init();
+        setupControls();
+        animate();
+
+        function init() {
+            // --- Scene Setup ---
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            const isMobile = /Mobi|Android/i.test(navigator.userAgent);
+            renderer = new THREE.WebGLRenderer({ antialias: !isMobile });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(isMobile ? Math.min(window.devicePixelRatio, 1.5) : window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+            gameContainer.appendChild(renderer.domElement);
+            
+            // Set initial colors from Level 1
+            const initialLevel = levels[currentLevelIndex];
+            targetSkyColor = new THREE.Color(initialLevel.skyColor);
+            targetFogColor = new THREE.Color(initialLevel.fogColor);
+            targetGroundColor = new THREE.Color(initialLevel.groundColor);
+            scene.background = new THREE.Color(initialLevel.skyColor);
+            scene.fog = new THREE.Fog(initialLevel.fogColor, roadLength * 0.4, roadLength * 0.9);
+
+            // --- Lights ---
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.6); scene.add(ambientLight);
+            directionalLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            directionalLight.position.set(50, 100, 50);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = isMobile ? 1024 : 2048;
+            directionalLight.shadow.mapSize.height = isMobile ? 1024 : 2048;
+            directionalLight.shadow.camera.near = 0.5; directionalLight.shadow.camera.far = 500;
+            directionalLight.shadow.camera.left = -roadLength; directionalLight.shadow.camera.right = roadLength;
+            directionalLight.shadow.camera.top = roadLength; directionalLight.shadow.camera.bottom = -roadLength;
+            scene.add(directionalLight);
+
+            // --- Scenery ---
+            const groundGeo = new THREE.PlaneGeometry(roadLength * 2, roadLength);
+            const groundMat = new THREE.MeshStandardMaterial({ color: initialLevel.groundColor, side: THREE.DoubleSide });
+            ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2; ground.position.y = -0.05; ground.receiveShadow = true; scene.add(ground);
+
+            const roadGeo = new THREE.PlaneGeometry(roadWidth, roadLength);
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x555555, side: THREE.DoubleSide });
+            road = new THREE.Mesh(roadGeo, roadMat);
+            road.rotation.x = -Math.PI / 2; road.receiveShadow = true; scene.add(road);
+            
+            // ... (Road lines, kerbs, buildings, lights setup code remains the same, so it's condensed here)
+            const lineLength = 4, lineGap = 4, numLines = Math.floor(roadLength / (lineLength + lineGap)); const lineGeo = new THREE.PlaneGeometry(0.3, lineLength); const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }); for (let i = 0; i < numLines; i++) { const line = new THREE.Mesh(lineGeo, lineMat); line.rotation.x = -Math.PI / 2; line.position.y = 0.005; line.position.z = (roadLength / 2) - (lineLength / 2) - i * (lineLength + lineGap); line.receiveShadow = true; roadLines.push(line); scene.add(line); }
+            const kerbGeo = new THREE.BoxGeometry(kerbWidth, kerbHeight, roadLength); function createKerbTexture() { const c = document.createElement('canvas'), x=c.getContext('2d');c.width=64;c.height=16;for(let i=0;i<8;i++){x.fillStyle=['#ff0000','#ffffff'][i%2];x.fillRect(i*8,0,8,16);}return new THREE.CanvasTexture(c);} const kerbTex = createKerbTexture(); kerbTex.repeat.set(roadLength/4,1);kerbTex.wrapS=THREE.RepeatWrapping; const kerbMat = new THREE.MeshStandardMaterial({map:kerbTex}); const kL = new THREE.Mesh(kerbGeo, kerbMat); kL.position.set(-(roadWidth/2)-(kerbWidth/2),kerbHeight/2,0); kL.castShadow=true; scene.add(kL); kerbs.push(kL); const kR = kL.clone(); kR.position.x = -kL.position.x; scene.add(kR); kerbs.push(kR);
+            const buildingSpacing = 15; const numBuildings = Math.floor(roadLength / buildingSpacing); function cB(){const h=Math.random()*30+10,w=Math.random()*8+4,d=Math.random()*8+4,g=new THREE.BoxGeometry(w,h,d),m=new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL(Math.random(),0.5,0.5),roughness:0.8,metalness:0.1});const b=new THREE.Mesh(g,m);b.position.y=h/2;b.castShadow=true;return b;} for(let i=0;i<numBuildings;i++){const bL=cB(),bR=cB();const z=(roadLength/2)-(buildingSpacing/2)-i*buildingSpacing;const xL=roadWidth/2+kerbWidth+1+Math.random()*5+bL.geometry.parameters.width/2;bL.position.set(-xL,bL.position.y,z);bR.position.set(xL,bR.position.y,z);buildings.push(bL,bR);scene.add(bL,bR);}
+
+            // --- Points Setup ---
+            pointGeometry = new THREE.SphereGeometry(pointRadius, 8, 8);
+            pointMaterial = new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0xaaaa00, emissiveIntensity: 0.8 });
+            for (let i = 0; i < numPoints; i++) { const point = new THREE.Mesh(pointGeometry, pointMaterial); point.castShadow = true; resetPointPosition(point, true); points.push(point); scene.add(point); }
+
+            // --- Car Model Loading ---
+            const loader = new GLTFLoader(loadingManager);
+            const dracoLoader = new DRACOLoader(loadingManager);
+            dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+            loader.setDRACOLoader(dracoLoader);
+            loader.load('https://threejs.org/examples/models/gltf/ferrari.glb', (gltf) => {
+                carModel = gltf.scene;
+                carModel.scale.set(0.8, 0.8, 0.8);
+                const box = new THREE.Box3().setFromObject(carModel);
+                carBaseY = -box.min.y + 0.01;
+                carModel.position.set(0, carBaseY, 0); carModel.rotation.y = Math.PI;
+                carModel.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; }});
+                scene.add(carModel);
+
+                setupEnemyCars();
+                
+                camera.position.set(0, carBaseY + 3, -7);
+                camera.lookAt(carModel.position.x, carBaseY + 1, carModel.position.z + 5);
+            }, undefined, (error) => { console.error('Car model error:', error); /* Fallback cube code */ });
+
+            window.addEventListener('resize', onWindowResize, false);
+            tryAgainButton.addEventListener('click', resetGame);
+            updateUI();
+        }
+
+        function setupControls() {
+            window.addEventListener('keydown', (e) => {
+                if (isGameOver) return;
+                if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') moveForward = true;
+                if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') moveBackward = true;
+                if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') moveLeft = true;
+                if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') moveRight = true;
+            });
+            window.addEventListener('keyup', (e) => {
+                if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') moveForward = false;
+                if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') moveBackward = false;
+                if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') moveLeft = false;
+                if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') moveRight = false;
+            });
+
+            // Touch Controls
+            const touchMap = {
+                'left-control': (active) => moveLeft = active,
+                'right-control': (active) => moveRight = active,
+                'accelerate-control': (active) => moveForward = active,
+                'brake-control': (active) => moveBackward = active,
+            };
+            for (const id in touchMap) {
+                const element = document.getElementById(id);
+                if (element) {
+                    element.addEventListener('touchstart', (e) => { if (!isGameOver) { e.preventDefault(); touchMap[id](true); } }, { passive: false });
+                    element.addEventListener('touchend', (e) => { e.preventDefault(); touchMap[id](false); });
+                    element.addEventListener('touchcancel', (e) => { e.preventDefault(); touchMap[id](false); });
+                }
+            }
+        }
+        
+        function setupEnemyCars() {
+            // Clear existing enemies before setup
+            enemyCars.forEach(car => scene.remove(car));
+            enemyCars = [];
+            
+            if (!carModel) return; // Can't setup if base model isn't loaded
+            
+            const enemyColors = [0x0000ff, 0x00ff00, 0xff00ff, 0x00ffff, 0xffa500, 0x800080, 0x008080];
+            for (let i = 0; i < numEnemyCars; i++) {
+                const enemyCar = carModel.clone();
+                enemyCar.traverse((node) => {
+                     if (node.isMesh) {
+                         const enemyMaterial = node.material.clone();
+                         enemyMaterial.color.setHex(enemyColors[i % enemyColors.length]);
+                         node.material = enemyMaterial;
+                     }
+                });
+                resetEnemyCar(enemyCar, true);
+                enemyCar.rotation.y = Math.PI;
+                scene.add(enemyCar);
+                enemyCars.push(enemyCar);
+            }
+        }
+
+        // --- Game Logic Functions ---
+        
+        function advanceLevel() {
+            if (currentLevelIndex >= levels.length - 1) return; // Max level reached
+
+            currentLevelIndex++;
+            const newLevel = levels[currentLevelIndex];
+            console.log(`Advancing to Level ${currentLevelIndex + 1}: ${newLevel.levelName}`);
+
+            // Update game parameters
+            maxDriveSpeed = newLevel.maxSpeed;
+            numEnemyCars = newLevel.enemyCount;
+            
+            // Set target colors for smooth transition
+            targetSkyColor.setHex(newLevel.skyColor);
+            targetFogColor.setHex(newLevel.fogColor);
+            targetGroundColor.setHex(newLevel.groundColor);
+            
+            updateUI();
+            showLevelUpNotification();
+            setupEnemyCars(); // Re-setup enemies for the new level
+        }
+
+        function resetGame() {
+            isGameOver = false; gameOverEffectPlayed = false; score = 0; playerSpeed = 0;
+            currentLevelIndex = 0;
+            
+            // Reset to Level 1 parameters
+            const initialLevel = levels[0];
+            maxDriveSpeed = initialLevel.maxSpeed;
+            numEnemyCars = initialLevel.enemyCount;
+            targetSkyColor.setHex(initialLevel.skyColor);
+            targetFogColor.setHex(initialLevel.fogColor);
+            targetGroundColor.setHex(initialLevel.groundColor);
+            scene.background.setHex(initialLevel.skyColor);
+            scene.fog.color.setHex(initialLevel.fogColor);
+            ground.material.color.setHex(initialLevel.groundColor);
+            
+            updateUI();
+            gameOverContainer.style.display = 'none';
+            gameContainer.classList.remove('screen-shake');
+            if (carModel) carModel.position.set(0, carBaseY, 0);
+            camera.position.x = 0;
+            moveForward = moveBackward = moveLeft = moveRight = false;
+            points.forEach(p => resetPointPosition(p, true));
+            setupEnemyCars();
+        }
+        
+        // --- Helper Functions ---
+        function resetPointPosition(point, initial = false) {
+            const laneWidth = roadWidth / 2 - kerbWidth - pointRadius * 2;
+            point.position.x = (Math.random() * 2 - 1) * laneWidth;
+            point.position.y = pointRadius + 0.01;
+            point.position.z = initial ? Math.random() * roadLength - roadLength / 2 : roadLength / 2 + Math.random() * roadLength * 0.5;
+            point.visible = true;
+        }
+        function resetEnemyCar(enemy, initial = false) {
+            const laneWidth = roadWidth / 4;
+            enemy.position.x = (Math.random() < 0.5 ? -1 : 1) * laneWidth * (0.5 + Math.random() * 0.8);
+            enemy.position.y = carBaseY;
+            enemy.position.z = initial ? roadLength * 0.6 + Math.random() * roadLength * 1.2 : roadLength / 2 + Math.random() * roadLength * 1.5;
+            enemy.userData.speed = maxDriveSpeed * enemyCarBaseSpeedFactor * (0.85 + Math.random() * 0.4);
+        }
+        function updateUI() {
+            scoreElement.textContent = `Score: ${score}`;
+            levelDisplayElement.textContent = `Level: ${currentLevelIndex + 1}`;
+        }
+        function showLevelUpNotification() {
+            levelUpElement.classList.add('visible');
+            setTimeout(() => levelUpElement.classList.remove('visible'), 2000);
+        }
+        function triggerGameOverEffects() {
+            if (gameOverEffectPlayed) return;
+            gameOverEffectPlayed = true;
+            gameOverContainer.style.display = 'flex';
+            gameOverText.style.display = 'block';
+            tryAgainButton.style.display = 'none';
+            gameContainer.classList.add('screen-shake');
+            setTimeout(() => gameContainer.classList.remove('screen-shake'), 500);
+            setTimeout(() => tryAgainButton.style.display = 'block', 650);
+        }
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isGameOver) {
+                triggerGameOverEffects();
+                renderer.render(scene, camera);
+                return;
+            }
+
+            // --- Update Physics & Controls ---
+            if (moveForward) {
+                playerSpeed = Math.min(maxDriveSpeed, playerSpeed + acceleration);
+            } else if (moveBackward) {
+                playerSpeed = Math.max(0, playerSpeed - brakingFactor); // Brake, don't reverse
+            } else {
+                playerSpeed = Math.max(0, playerSpeed - deceleration); // Natural deceleration
+            }
+            const deltaZ = playerSpeed;
+
+            // --- Update Scenery & Objects ---
+            if (deltaZ > 0) { // Only move scenery if car is moving
+                roadLines.forEach(l => { l.position.z -= deltaZ; if (l.position.z < -roadLength / 2) l.position.z += roadLength; });
+                kerbs.forEach(k => { k.position.z -= deltaZ; if (k.position.z < -roadLength / 2) k.position.z += roadLength; });
+                buildings.forEach(b => { b.position.z -= deltaZ; if (b.position.z < -roadLength/2 - 20) { b.position.z += roadLength + Math.random() * 30; } });
+            }
+            
+            points.forEach(p => { if (p.visible) { p.position.z -= deltaZ; if (p.position.z < -roadLength / 2) resetPointPosition(p); } });
+            enemyCars.forEach(e => { e.position.z -= e.userData.speed; if (e.position.z < -roadLength/2 - 10) resetEnemyCar(e); });
+
+            // --- Level Color Transition ---
+            scene.background.lerp(targetSkyColor, 0.02);
+            scene.fog.color.lerp(targetFogColor, 0.02);
+            ground.material.color.lerp(targetGroundColor, 0.02);
+            
+            // --- Player Car Logic ---
+            if (carModel && carBaseY > 0) {
+                const tempBox = new THREE.Box3().setFromObject(carModel);
+                const carHalfWidth = (tempBox.max.x - tempBox.min.x) / 2;
+                const maxBounds = roadWidth / 2 - kerbWidth - carHalfWidth - 0.1;
+
+                if (moveLeft) carModel.position.x -= carMoveSpeed;
+                if (moveRight) carModel.position.x += carMoveSpeed;
+                carModel.position.x = Math.max(-maxBounds, Math.min(maxBounds, carModel.position.x));
+                
+                playerBox.setFromObject(carModel);
+
+                const targetCameraX = carModel.position.x * 0.5;
+                camera.position.x += (targetCameraX - camera.position.x) * 0.1;
+                camera.lookAt(carModel.position.x, carBaseY + 1, carModel.position.z + 5);
+             }
+
+            // --- Collision & Scoring ---
+            if (carModel) {
+                 points.forEach(p => {
+                     if (p.visible) {
+                         pointBox.setFromObject(p);
+                         if (playerBox.intersectsBox(pointBox)) {
+                             score += pointValue; updateUI(); p.visible = false;
+                             
+                             // Check for level up
+                             const nextLevel = levels[currentLevelIndex + 1];
+                             if (nextLevel && score >= nextLevel.scoreThreshold) {
+                                 advanceLevel();
+                             }
+                         }
+                     }
+                 });
+                 enemyCars.forEach(e => {
+                     enemyBox.setFromObject(e);
+                     if (playerBox.intersectsBox(enemyBox)) {
+                         isGameOver = true;
+                         playerSpeed = 0; // Stop car on collision
+                     }
+                 });
+            }
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
